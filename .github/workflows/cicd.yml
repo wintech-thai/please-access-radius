@@ -1,0 +1,162 @@
+name: please-access-radius
+permissions:
+  contents: read
+  actions: read
+
+on:
+  push:
+    branches: [ develop, main ]
+    tags: ['v*.*.*']
+
+env:
+  GH_TOKEN: ${{ secrets.GH_TOKEN }}
+
+jobs:
+  build1:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [ "please-access-radius" ]
+    outputs:
+      imageTag: ${{ steps.prep.outputs.version }}
+      autoDeployEnv: ${{ steps.prep.outputs.deployEnv }}
+    steps:
+    - name: Checkout repo
+      uses: actions/checkout@v2
+
+    - name: Prepare
+      id: prep
+      run: |
+        DOCKER_IMAGE=${{ secrets.DOCKERHUB_USERNAME }}/${{matrix.service}}
+        GCR_IMAGE=asia-southeast1-docker.pkg.dev/its-artifact-commons/please-access/${{matrix.service}}
+        VERSION=latest
+        GIT_HASH=$(git rev-parse --short "$GITHUB_SHA")
+        ENV=dev
+
+        if [[ $GITHUB_REF == refs/tags/* ]]; then
+          VERSION=${GITHUB_REF#refs/tags/}
+          ENV=prod
+        elif [[ $GITHUB_REF == refs/heads/* ]]; then
+          BRANCH=$(echo ${GITHUB_REF#refs/heads/} | sed -r 's#/+#-#g')
+          VERSION=$BRANCH-$GIT_HASH
+        fi
+
+        TAGS="${DOCKER_IMAGE}:${VERSION}"
+        GCR_TAGS="${GCR_IMAGE}:${VERSION}"
+
+        if [[ $VERSION =~ ^v[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; then
+          MINOR=${VERSION%.*}
+          MAJOR=${MINOR%.*}
+          TAGS="$TAGS,${DOCKER_IMAGE}:${MINOR},${DOCKER_IMAGE}:${MAJOR},${DOCKER_IMAGE}:latest"
+        elif [ "${{ github.event_name }}" = "push" ]; then
+          TAGS="$TAGS,${DOCKER_IMAGE}:sha-${GITHUB_SHA::8}"
+        fi
+
+        echo ::set-output name=tags::${TAGS}
+        echo ::set-output name=gcr_tags::${GCR_TAGS}
+        echo ::set-output name=version::${VERSION}
+        echo ::set-output name=deployEnv::${ENV}
+
+    - name: Discord notification start
+      if: always()
+      uses: tsickert/discord-webhook@v7.0.0
+      with:
+        webhook-url: ${{ secrets.DISCORD_CICD_WEBHOOK }}
+        embed-title: '🚀 CI/CD Build Started'
+        embed-description: |
+          Service: `${{ matrix.service }}`
+          Version: `${{ steps.prep.outputs.version }}`
+        embed-color: 16776960
+
+    - id: 'auth'
+      name: 'Authenticate to Google Cloud'
+      uses: 'google-github-actions/auth@v0'
+      with:
+        credentials_json: '${{ secrets.GCR_KEY }}'
+
+    - name: Set up QEMU
+      uses: docker/setup-qemu-action@v1
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v1
+
+    - name: Login to Docker Hub
+      uses: docker/login-action@v3
+      with:
+        username: ${{ secrets.DOCKERHUB_USERNAME }}
+        password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+    - name: GCR Authen
+      run: |
+        gcloud auth configure-docker asia-southeast1-docker.pkg.dev
+
+    - name: Build and push images
+      uses: docker/build-push-action@v3
+      with:
+        file: Dockerfile
+        push: true
+        load: false
+        tags: ${{ steps.prep.outputs.tags }}
+
+    - name: Discord notification success
+      if: success()
+      uses: tsickert/discord-webhook@v7.0.0
+      with:
+        webhook-url: ${{ secrets.DISCORD_CICD_WEBHOOK }}
+        embed-title: '✅ CI/CD Build Completed'
+        embed-description: |
+          Service: `${{ matrix.service }}`
+          Version: `${{ steps.prep.outputs.version }}`
+        embed-color: 5763719
+
+  # Dev-only auto deploy for this PoC — no prod ApplicationSet exists yet in
+  # please-protect-center-data-plane (prod is a separate server the client
+  # deploys to themselves once dev is confirmed working).
+  deploy:
+    needs: [ build1 ]
+    if: needs.build1.outputs.autoDeployEnv == 'dev'
+    runs-on: ubuntu-latest
+    steps:
+
+    - name: Discord notification start
+      if: always()
+      uses: tsickert/discord-webhook@v7.0.0
+      with:
+        webhook-url: ${{ secrets.DISCORD_CICD_WEBHOOK }}
+        embed-title: '🚀 CI/CD Deployment Started'
+        embed-description: |
+          Service: `please-access-radius`
+          Version: `${{ needs.build1.outputs.imageTag }}`
+          Environment: `${{ needs.build1.outputs.autoDeployEnv }}`
+        embed-color: 16776960
+
+    - name: DeployToPleaseProtectCenterDataPlane
+      id: deployment1
+      run: |
+        export VALUE_FILE="99-deployments/manifests/please-access-dev/values.yaml"
+        export IMAGE_TAG1=${{ needs.build1.outputs.imageTag }}
+        git config --global user.email "cicd-auto@pp.com"
+        git config --global user.name "CICD"
+
+        git clone "https://cicd-token:${GH_TOKEN}@github.com/wintech-thai/please-protect-center-data-plane" deployment1
+        cd deployment1
+        git checkout main
+
+        sed -i "s#tag: \".*\"#tag: \"${IMAGE_TAG1}\"#" ${VALUE_FILE}
+        cat ${VALUE_FILE}
+
+        git add ${VALUE_FILE}
+        git diff --staged --quiet || git commit -m "Update image tag by auto deploy script"
+        git push
+
+    - name: Discord notification end
+      if: always()
+      uses: tsickert/discord-webhook@v7.0.0
+      with:
+        webhook-url: ${{ secrets.DISCORD_CICD_WEBHOOK }}
+        embed-title: '🚀 CI/CD Deployment Completed'
+        embed-description: |
+          Service: `please-access-radius`
+          Version: `${{ needs.build1.outputs.imageTag }}`
+          Environment: `${{ needs.build1.outputs.autoDeployEnv }}`
+        embed-color: 5763719
