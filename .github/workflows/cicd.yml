@@ -109,54 +109,5 @@ jobs:
           Version: `${{ steps.prep.outputs.version }}`
         embed-color: 5763719
 
-  # Dev-only auto deploy for this PoC — no prod ApplicationSet exists yet in
-  # please-protect-center-data-plane (prod is a separate server the client
-  # deploys to themselves once dev is confirmed working).
-  deploy:
-    needs: [ build1 ]
-    if: needs.build1.outputs.autoDeployEnv == 'dev'
-    runs-on: ubuntu-latest
-    steps:
-
-    - name: Discord notification start
-      if: always()
-      uses: tsickert/discord-webhook@v7.0.0
-      with:
-        webhook-url: ${{ secrets.DISCORD_CICD_WEBHOOK }}
-        embed-title: '🚀 CI/CD Deployment Started'
-        embed-description: |
-          Service: `please-access-radius`
-          Version: `${{ needs.build1.outputs.imageTag }}`
-          Environment: `${{ needs.build1.outputs.autoDeployEnv }}`
-        embed-color: 16776960
-
-    - name: DeployToPleaseProtectCenterDataPlane
-      id: deployment1
-      run: |
-        export VALUE_FILE="99-deployments/manifests/please-access-dev/values.yaml"
-        export IMAGE_TAG1=${{ needs.build1.outputs.imageTag }}
-        git config --global user.email "cicd-auto@pp.com"
-        git config --global user.name "CICD"
-
-        git clone "https://cicd-token:${GH_TOKEN}@github.com/wintech-thai/please-protect-center-data-plane" deployment1
-        cd deployment1
-        git checkout main
-
-        sed -i "s#tag: \".*\"#tag: \"${IMAGE_TAG1}\"#" ${VALUE_FILE}
-        cat ${VALUE_FILE}
-
-        git add ${VALUE_FILE}
-        git diff --staged --quiet || git commit -m "Update image tag by auto deploy script"
-        git push
-
-    - name: Discord notification end
-      if: always()
-      uses: tsickert/discord-webhook@v7.0.0
-      with:
-        webhook-url: ${{ secrets.DISCORD_CICD_WEBHOOK }}
-        embed-title: '🚀 CI/CD Deployment Completed'
-        embed-description: |
-          Service: `please-access-radius`
-          Version: `${{ needs.build1.outputs.imageTag }}`
-          Environment: `${{ needs.build1.outputs.autoDeployEnv }}`
-        embed-color: 5763719
+  # No auto-deploy job: image tag/version is set manually when deploying
+  # (per client request — not wired to please-protect-center-data-plane).
