@@ -16,7 +16,13 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        service: [ "please-access-radius" ]
+        include:
+          - service: "please-access-radius"
+            dockerfile: "Dockerfile"
+            context: "."
+          - service: "please-access-radius-tool"
+            dockerfile: "tools/radius-test-client/Dockerfile"
+            context: "tools/radius-test-client"
     outputs:
       imageTag: ${{ steps.prep.outputs.version }}
       autoDeployEnv: ${{ steps.prep.outputs.deployEnv }}
@@ -93,7 +99,8 @@ jobs:
     - name: Build and push images
       uses: docker/build-push-action@v3
       with:
-        file: Dockerfile
+        context: ${{ matrix.context }}
+        file: ${{ matrix.dockerfile }}
         push: true
         load: false
         tags: ${{ steps.prep.outputs.tags }}

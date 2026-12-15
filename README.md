@@ -20,3 +20,20 @@ No local user lookup: every auth request is forwarded to onix API via the
 Cert/key files are expected to already exist at the configured paths (k8s
 Secret + ConfigMap volume mounts in `please-protect-center-data-plane`) — this
 image does not generate certs itself.
+
+## tools/radius-test-client
+
+Small web app (Flask) that sends a RADIUS Access-Request over RadSec (mTLS)
+to `please-access-radius` and shows Accept/Reject — so testing doesn't
+require any RADIUS/RadSec tooling or cert handling on the tester's own
+machine. Deployed alongside `please-access-radius` in the same namespace;
+holds the throwaway test client cert itself (mounted via k8s Secret/ConfigMap,
+same pattern as the server cert — see `generate-certs.sh` in
+`please-protect-center-data-plane`).
+
+| Var | Default | Meaning |
+|---|---|---|
+| `RADIUS_HOST` | `please-access-radius` | In-cluster Service name of the FreeRadius listener |
+| `RADIUS_PORT` | `2083` | RadSec port |
+| `RADIUS_TLS_SERVER_NAME` | `radius-dev.please-access.com` | Must match the server cert's CN (we connect by Service name, not that hostname) |
+| `CLIENT_CERT_FILE` / `CLIENT_KEY_FILE` / `CA_CHAIN_FILE` | `/certs/client.pem` / `/certs/client.key` / `/certs/verify-chain.pem` | Test client cert/key + CA chain to verify the server |
