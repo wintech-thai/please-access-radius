@@ -20,6 +20,7 @@ CA_FILE = os.environ.get("CA_CHAIN_FILE", "/certs/verify-chain.pem")
 ATTR_USER_NAME = 1
 ATTR_USER_PASSWORD = 2
 ATTR_NAS_IDENTIFIER = 32
+ATTR_REPLY_MESSAGE = 18
 
 CODE_ACCESS_REQUEST = 1
 CODE_NAMES = {
@@ -80,6 +81,21 @@ def build_attr(attr_type: int, value: bytes) -> bytes:
     return struct.pack("BB", attr_type, len(value) + 2) + value
 
 
+def parse_reply_messages(packet: bytes) -> list:
+    messages = []
+    pos = 20
+    while pos + 2 <= len(packet):
+        attr_type = packet[pos]
+        attr_len = packet[pos + 1]
+        if attr_len < 2 or pos + attr_len > len(packet):
+            break
+        value = packet[pos + 2:pos + attr_len]
+        if attr_type == ATTR_REPLY_MESSAGE:
+            messages.append(value.decode("utf-8", errors="replace"))
+        pos += attr_len
+    return messages
+
+
 def build_access_request(username: str, password: str) -> bytes:
     identifier = os.urandom(1)[0]
     authenticator = os.urandom(16)
@@ -116,7 +132,12 @@ def send_radius_request(username: str, password: str) -> str:
 
     code, ident, length = struct.unpack("!BBH", resp[:4])
     code_name = CODE_NAMES.get(code, f"unknown ({code})")
-    return tls_info + f"Response: {code_name}\nIdentifier: {ident}  Length: {length}"
+    info = tls_info + f"Response: {code_name}\nIdentifier: {ident}  Length: {length}"
+
+    for msg in parse_reply_messages(resp):
+        info += f"\n\nReply-Message (what onix API received):\n{msg}"
+
+    return info
 
 
 @app.route("/", methods=["GET", "POST"])
