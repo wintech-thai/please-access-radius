@@ -44,6 +44,13 @@ server default {
 	authenticate {
 		Auth-Type rest {
 			rest
+			# rlm_rest returns "updated" (not "ok") whenever the REST
+			# response successfully writes an attribute into a list
+			# (here: reply:Reply-Message) — which authenticate{}
+			# otherwise treats as failure. Map it to ok explicitly.
+			if (updated) {
+				ok
+			}
 		}
 	}
 
