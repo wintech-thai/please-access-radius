@@ -4,6 +4,8 @@ import socket
 import ssl
 import struct
 
+from urllib.parse import parse_qs
+
 from flask import Flask, render_template_string, request
 
 app = Flask(__name__)
@@ -98,6 +100,14 @@ def parse_reply_messages(packet: bytes) -> list:
     return messages
 
 
+def extract_nas_identifier(msg: str) -> str | None:
+    # onix API's Reply-Message echoes the raw form body it received, e.g.
+    # "onix received: User-Name=...&User-Password=...&NAS-Identifier=...".
+    body = msg.split(":", 1)[-1].strip()
+    values = parse_qs(body).get("NAS-Identifier")
+    return values[0] if values else None
+
+
 def build_access_request(username: str, password: str) -> bytes:
     identifier = os.urandom(1)[0]
     authenticator = os.urandom(16)
@@ -138,6 +148,9 @@ def send_radius_request(username: str, password: str) -> str:
 
     for msg in parse_reply_messages(resp):
         info += f"\n\nReply-Message (what onix API received):\n{msg}"
+        nas_id = extract_nas_identifier(msg)
+        if nas_id:
+            info += f"\n\n--> NAS (เช่น Mikrotik) ที่ส่ง request นี้เข้ามาคือ: {nas_id}"
 
     return info
 
