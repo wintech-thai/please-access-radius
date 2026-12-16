@@ -49,6 +49,8 @@ PAGE = """
 <body>
   <h2>RADIUS Test Client (RadSec)</h2>
   <p>ส่ง username/password (แบบไหนก็ได้) ทดสอบยิงไปที่ FreeRadius ผ่าน RadSec (mTLS)</p>
+  <p>ผลลัพธ์ด้านล่างจะโชว์ข้อมูลที่ onix API ได้รับจริง รวมถึง <code>NAS-Identifier</code>
+  ซึ่งบอกว่า request นี้มาจาก NAS (เช่น Mikrotik) ตัวไหน</p>
   <form method="post">
     <label>Username</label>
     <input type="text" name="username" value="{{ username or 'testuser' }}" required>
