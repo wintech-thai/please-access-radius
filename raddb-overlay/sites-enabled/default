@@ -1,0 +1,61 @@
+######################################################################
+#
+#  please-access-radius — PoC virtual server.
+#
+#  Single RadSec (TCP+TLS / mTLS) listener. All auth requests are
+#  forwarded to onix API via the "rest" module (mods-enabled/rest) —
+#  FreeRadius itself does no local user lookup for this PoC.
+#
+######################################################################
+
+server default {
+	listen {
+		type = auth
+		proto = tcp
+		ipaddr = *
+		port = $ENV{RADSEC_PORT}
+
+		# Clients connecting over RadSec authenticate via their
+		# client TLS certificate (signed by the NAS CA), not a
+		# shared secret — "radsec" below is just a required
+		# placeholder value, per RFC 6614 convention.
+		clients = radsec_clients
+
+		tls {
+			certificate_file = $ENV{TLS_CERT_FILE}
+			private_key_file = $ENV{TLS_KEY_FILE}
+			ca_file = $ENV{TLS_CA_FILE}
+			require_client_cert = yes
+		}
+
+		limit {
+			max_connections = 64
+			lifetime = 0
+			idle_timeout = 60
+		}
+	}
+
+	authorize {
+		update control {
+			Auth-Type := rest
+		}
+	}
+
+	authenticate {
+		Auth-Type rest {
+			rest
+			# rlm_rest returns "updated" (not "ok") whenever the REST
+			# response successfully writes an attribute into a list
+			# (here: reply:Reply-Message) — which authenticate{}
+			# otherwise treats as failure. Map it to ok explicitly.
+			if (updated) {
+				ok
+			}
+		}
+	}
+
+	post-auth {
+		Post-Auth-Type REJECT {
+		}
+	}
+}

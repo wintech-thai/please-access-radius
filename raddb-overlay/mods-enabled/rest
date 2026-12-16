@@ -1,0 +1,23 @@
+######################################################################
+#
+#  rlm_rest instance — forwards the authentication request onix API's
+#  Radius stub endpoint (see onix-v2-api Controllers/Public/RadiusController.cs).
+#
+#  connect_uri is deliberately NOT set here: setting it makes FreeRadius
+#  refuse to start if the target is unreachable at boot, which would
+#  race against onix API's own startup/DNS inside k8s.
+#
+######################################################################
+
+rest {
+	tls {
+		ca_file = $ENV{TLS_CA_FILE}
+	}
+
+	authenticate {
+		uri = "$ENV{REST_AUTH_URL}"
+		method = 'post'
+		body = 'post'
+		timeout = 5
+	}
+}
